@@ -19,7 +19,8 @@ const DEFAULT_SETTINGS = {
   tagline: 'Solusi Pulsa, Kuota, Aksesoris & Servis HP',
   storePhone: '081234567890',
   storeAddress: 'Jl. Pemuda No. 88 (Depan Pasar)',
-  currency: 'IDR'
+  currency: 'IDR',
+  fontSize: 'md'
 };
 
 const DEFAULT_CATEGORIES_IN = [

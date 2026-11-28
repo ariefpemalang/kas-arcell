@@ -42,6 +42,14 @@
 
   <!-- Custom CSS -->
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    (function() {
+      try {
+        var s = localStorage.getItem('arcell_font_size') || 'md';
+        document.documentElement.classList.add('font-size-' + s);
+      } catch(e) {}
+    })();
+  </script>
 </head>
 <body class="bg-slate-100 text-slate-800 antialiased min-h-screen flex flex-col md:flex-row pb-20 md:pb-0">
 
@@ -141,6 +149,12 @@
       </div>
 
       <div class="flex items-center gap-2">
+        <!-- Quick Font Size Button -->
+        <button onclick="App.cycleFontSize()" class="px-2.5 sm:px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold border border-slate-200/90 shadow-2xs flex items-center gap-1.5 transition active:scale-95" title="Ubah Ukuran Huruf (Kecil / Normal / Besar / Ekstra)">
+          <i class="fa-solid fa-font text-sky-600 text-xs"></i>
+          <span class="text-[11px] font-bold text-slate-700" id="header-font-size-label">A</span>
+        </button>
+
         <!-- Cloud Sync Quick Button & Status -->
         <button class="btn-quick-sync px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold border border-slate-200/90 shadow-sm flex items-center gap-2 transition active:scale-95" title="Sinkronkan database dengan ar-pro.my.id">
           <span class="cloud-sync-indicator flex items-center gap-1.5">
@@ -1053,6 +1067,67 @@
             </div>
           </form>
 
+          <!-- Font Size / Display Customizer -->
+          <div class="mt-8 pt-6 border-t border-slate-100 space-y-4">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center text-base shadow-2xs shrink-0">
+                  <i class="fa-solid fa-text-height"></i>
+                </div>
+                <div>
+                  <h4 class="text-xs font-bold text-slate-800">Ukuran Huruf Tampilan</h4>
+                  <p class="text-[11px] text-slate-400">Atur besar kecilnya teks aplikasi agar nyaman dibaca di layar HP atau PC</p>
+                </div>
+              </div>
+              <span id="current-font-size-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">Normal (16px)</span>
+            </div>
+
+            <!-- Size Choice Grid -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+              <button type="button" onclick="App.setFontSize('sm')" data-size="sm" class="font-size-opt p-3.5 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1.5 hover:border-sky-300">
+                <span class="text-xs font-black">Aa</span>
+                <span class="text-xs font-bold block">Kecil</span>
+                <span class="text-[10px] text-slate-400 block">Kompak (14px)</span>
+              </button>
+
+              <button type="button" onclick="App.setFontSize('md')" data-size="md" class="font-size-opt p-3.5 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1.5 hover:border-sky-300">
+                <span class="text-base font-black">Aa</span>
+                <span class="text-xs font-bold block">Normal</span>
+                <span class="text-[10px] text-slate-400 block">Standar (16px)</span>
+              </button>
+
+              <button type="button" onclick="App.setFontSize('lg')" data-size="lg" class="font-size-opt p-3.5 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1.5 hover:border-sky-300">
+                <span class="text-lg font-black">Aa</span>
+                <span class="text-xs font-bold block">Besar</span>
+                <span class="text-[10px] text-slate-400 block">Jelas (18px)</span>
+              </button>
+
+              <button type="button" onclick="App.setFontSize('xl')" data-size="xl" class="font-size-opt p-3.5 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1.5 hover:border-sky-300">
+                <span class="text-xl font-black">Aa</span>
+                <span class="text-xs font-bold block">Ekstra Besar</span>
+                <span class="text-[10px] text-slate-400 block">Maksimal (20px)</span>
+              </button>
+            </div>
+
+            <!-- Live Text Preview Box -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+                <span class="font-semibold text-[10px] uppercase tracking-wider">Pratinjau Tampilan Teks:</span>
+                <span class="text-[10px] font-bold text-sky-600">Simulasi Kartu Transaksi</span>
+              </div>
+              <div class="flex items-center justify-between py-1 bg-white p-3 rounded-lg border border-slate-100 shadow-2xs">
+                <div>
+                  <span class="font-bold text-slate-800 text-sm block">Penjualan Pulsa & Paket Data</span>
+                  <span class="text-xs text-slate-500">Nota: TRX-1029 &bull; Pelanggan Tunai</span>
+                </div>
+                <div class="text-right">
+                  <span class="font-black text-emerald-600 text-base block">+ Rp 150.000</span>
+                  <span class="text-[10px] text-slate-400">Kas Masuk</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Categories Customizer -->
           <div class="mt-8 pt-6 border-t border-slate-100 space-y-6">
             <!-- Categories Pemasukan -->
@@ -1636,13 +1711,13 @@
 
   <!-- JavaScript Modules (Force cache refresh) -->
   <script src="js/supabase.min.js"></script>
-  <script src="js/supabase-client.js?v=4.7"></script>
-  <script src="js/storage.js?v=4.7"></script>
-  <script src="js/sync.js?v=4.7"></script>
-  <script src="js/storeSessions.js?v=4.7"></script>
-  <script src="js/transactions.js?v=4.7"></script>
-  <script src="js/debts.js?v=4.7"></script>
-  <script src="js/reports.js?v=4.7"></script>
-  <script src="js/app.js?v=4.7"></script>
+  <script src="js/supabase-client.js?v=4.8"></script>
+  <script src="js/storage.js?v=4.8"></script>
+  <script src="js/sync.js?v=4.8"></script>
+  <script src="js/storeSessions.js?v=4.8"></script>
+  <script src="js/transactions.js?v=4.8"></script>
+  <script src="js/debts.js?v=4.8"></script>
+  <script src="js/reports.js?v=4.8"></script>
+  <script src="js/app.js?v=4.8"></script>
 </body>
 </html>

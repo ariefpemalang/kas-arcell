@@ -11,6 +11,24 @@
   --warning: #f59e0b;
 }
 
+/* Font Size Scaling Options (Mengatur skala teks di seluruh aplikasi secara proporsional) */
+html.font-size-sm {
+  font-size: 14px !important;
+}
+html.font-size-md {
+  font-size: 16px !important;
+}
+html.font-size-lg {
+  font-size: 18px !important;
+}
+html.font-size-xl {
+  font-size: 20px !important;
+}
+
+html {
+  transition: font-size 0.15s ease-out;
+}
+
 body {
   font-family: 'Plus Jakarta Sans', sans-serif;
   background-color: #f8fafc;

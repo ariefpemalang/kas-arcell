@@ -6,6 +6,7 @@ const App = {
   currentView: 'dashboard',
 
   init() {
+    this.applyFontSize();
     this.bindNavigation();
     this.bindCurrencyInputs();
     this.bindSettings();
@@ -342,7 +343,8 @@ const App = {
           storeName: document.getElementById('setting-store-name').value.trim() || 'BUKU ARcell',
           tagline: document.getElementById('setting-tagline').value.trim(),
           storePhone: document.getElementById('setting-store-phone').value.trim(),
-          storeAddress: document.getElementById('setting-store-address').value.trim()
+          storeAddress: document.getElementById('setting-store-address').value.trim(),
+          fontSize: localStorage.getItem('arcell_font_size') || 'md'
         };
         Storage.saveSettings(settings);
         this.updateHeaderBrand();
@@ -399,8 +401,57 @@ const App = {
     document.getElementById('setting-store-phone').value = settings.storePhone || '';
     document.getElementById('setting-store-address').value = settings.storeAddress || '';
 
+    this.applyFontSize();
     this.renderCategoryChips('in');
     this.renderCategoryChips('out');
+  },
+
+  // Font Size Management (Ukuran Huruf)
+  applyFontSize(size) {
+    if (!size) {
+      const settings = Storage.getSettings();
+      size = settings.fontSize || localStorage.getItem('arcell_font_size') || 'md';
+    }
+    const html = document.documentElement;
+    html.classList.remove('font-size-sm', 'font-size-md', 'font-size-lg', 'font-size-xl');
+    html.classList.add(`font-size-${size}`);
+    localStorage.setItem('arcell_font_size', size);
+
+    // Update active highlight pada opsi ukuran huruf di pengaturan
+    document.querySelectorAll('.font-size-opt').forEach(btn => {
+      const btnSize = btn.getAttribute('data-size');
+      if (btnSize === size) {
+        btn.className = 'font-size-opt p-3.5 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1.5 border-sky-500 bg-sky-50 text-sky-700 ring-2 ring-sky-500/20 font-bold shadow-xs';
+      } else {
+        btn.className = 'font-size-opt p-3.5 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1.5 border-slate-200 bg-white text-slate-700 hover:border-sky-300';
+      }
+    });
+
+    const badge = document.getElementById('current-font-size-badge');
+    if (badge) {
+      const labels = { sm: 'Kecil (14px)', md: 'Normal (16px)', lg: 'Besar (18px)', xl: 'Ekstra Besar (20px)' };
+      badge.textContent = labels[size] || 'Normal (16px)';
+    }
+
+    const headerLabel = document.getElementById('header-font-size-label');
+    if (headerLabel) {
+      const shortLabels = { sm: 'A-', md: 'A', lg: 'A+', xl: 'A++' };
+      headerLabel.textContent = shortLabels[size] || 'A';
+    }
+  },
+
+  setFontSize(size) {
+    this.applyFontSize(size);
+    const settings = Storage.getSettings();
+    settings.fontSize = size;
+    Storage.saveSettings(settings);
+  },
+
+  cycleFontSize() {
+    const current = localStorage.getItem('arcell_font_size') || 'md';
+    const sizes = ['sm', 'md', 'lg', 'xl'];
+    const nextIdx = (sizes.indexOf(current) + 1) % sizes.length;
+    this.setFontSize(sizes[nextIdx]);
   },
 
   renderCategoryChips(type) {
