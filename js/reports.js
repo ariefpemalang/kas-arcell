@@ -5,7 +5,9 @@
 const Reports = {
   cashflowChart: null,
   categoryChart: null,
-  period: 'month', // 'today', 'week', 'month', 'year', 'all'
+  period: 'month', // 'today', 'week', 'month', 'last_month', 'year', 'all', 'custom'
+  customStartDate: '',
+  customEndDate: '',
   categoryFilterType: 'all', // 'all', 'in', 'out'
   chartCategoryType: 'in', // 'in', 'out'
   selectedCategory: 'all',
@@ -14,15 +16,42 @@ const Reports = {
 
   init() {
     this.bindEvents();
+    this.toggleCustomDateVisibility();
     this.updateReport();
   },
 
   bindEvents() {
     const periodSelect = document.getElementById('report-period-select');
+    const customStartInput = document.getElementById('report-custom-start');
+    const customEndInput = document.getElementById('report-custom-end');
+    const applyCustomBtn = document.getElementById('btn-apply-custom-report');
+
     if (periodSelect) {
       periodSelect.addEventListener('change', (e) => {
         this.period = e.target.value;
+        if (this.period === 'custom') {
+          this.initCustomDateDefaults();
+        }
+        this.toggleCustomDateVisibility();
         this.updateReport();
+      });
+    }
+
+    const syncCustomDates = () => {
+      if (customStartInput) this.customStartDate = customStartInput.value;
+      if (customEndInput) this.customEndDate = customEndInput.value;
+      if (this.period === 'custom') {
+        this.updateReport();
+      }
+    };
+
+    if (customStartInput) customStartInput.addEventListener('change', syncCustomDates);
+    if (customEndInput) customEndInput.addEventListener('change', syncCustomDates);
+    if (applyCustomBtn) {
+      applyCustomBtn.addEventListener('click', () => {
+        this.period = 'custom';
+        if (periodSelect) periodSelect.value = 'custom';
+        syncCustomDates();
       });
     }
 
@@ -37,13 +66,51 @@ const Reports = {
     }
   },
 
+  initCustomDateDefaults() {
+    const now = new Date();
+    const defaultStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const defaultEnd = getFormattedDate(0);
+
+    if (!this.customStartDate) this.customStartDate = defaultStart;
+    if (!this.customEndDate) this.customEndDate = defaultEnd;
+
+    const customStartInput = document.getElementById('report-custom-start');
+    const customEndInput = document.getElementById('report-custom-end');
+    if (customStartInput) customStartInput.value = this.customStartDate;
+    if (customEndInput) customEndInput.value = this.customEndDate;
+  },
+
+  toggleCustomDateVisibility() {
+    const container = document.getElementById('report-custom-date-container');
+    if (!container) return;
+    container.classList.toggle('hidden', this.period !== 'custom');
+  },
+
+  formatLocalDate(d) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  },
+
+  formatDisplayDate(dateStr) {
+    if (!dateStr) return '-';
+    const parts = dateStr.split('-');
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dateStr;
+  },
+
   getPeriodLabel() {
     switch (this.period) {
       case 'today': return 'Hari Ini';
       case 'week': return '7 Hari Terakhir';
       case 'month': return 'Bulan Ini';
+      case 'last_month': return 'Bulan Lalu';
       case 'year': return 'Tahun Ini';
       case 'all': return 'Semua Waktu';
+      case 'custom': {
+        const { startDate, endDate } = this.getDateRange();
+        return `Custom (${this.formatDisplayDate(startDate)} - ${this.formatDisplayDate(endDate)})`;
+      }
       default: return 'Bulan Ini';
     }
   },
@@ -58,13 +125,27 @@ const Reports = {
     } else if (this.period === 'week') {
       const d = new Date();
       d.setDate(d.getDate() - 7);
-      startDate = d.toISOString().split('T')[0];
+      startDate = this.formatLocalDate(d);
     } else if (this.period === 'month') {
       const y = now.getFullYear();
       const m = String(now.getMonth() + 1).padStart(2, '0');
       startDate = `${y}-${m}-01`;
+    } else if (this.period === 'last_month') {
+      const firstDay = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
+      startDate = this.formatLocalDate(firstDay);
+      endDate = this.formatLocalDate(lastDay);
     } else if (this.period === 'year') {
       startDate = `${now.getFullYear()}-01-01`;
+    } else if (this.period === 'custom') {
+      const defaultStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      let s = this.customStartDate || defaultStart;
+      let e = this.customEndDate || getFormattedDate(0);
+      if (s > e) {
+        [s, e] = [e, s];
+      }
+      startDate = s;
+      endDate = e;
     } else {
       startDate = '2000-01-01';
     }
@@ -97,7 +178,13 @@ const Reports = {
     }
     if (repTrxCount) repTrxCount.textContent = `${filteredTrx.length} Transaksi`;
 
-    // Update Period Badge on Category Report
+    // Update Period Range Text & Badge on Category Report
+    const rangeTextEl = document.getElementById('report-period-range-text');
+    if (rangeTextEl) {
+      rangeTextEl.textContent = this.period === 'all'
+        ? '(Semua Waktu)'
+        : `(${this.formatDisplayDate(startDate)} - ${this.formatDisplayDate(endDate)})`;
+    }
     const badge = document.getElementById('rep-cat-period-badge');
     if (badge) badge.textContent = this.getPeriodLabel();
 
