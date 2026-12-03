@@ -13,6 +13,10 @@ const Reports = {
   selectedCategory: 'all',
   categorySearchQuery: '',
   activeDrilldownKey: null,
+  lastReceivableMeta: null,
+
+  RECEIVABLE_OUT_CATEGORY: 'Pemberian Piutang / Pinjaman',
+  RECEIVABLE_IN_CATEGORY: 'Pelunasan Piutang Pelanggan',
 
   init() {
     this.bindEvents();
@@ -153,12 +157,91 @@ const Reports = {
     return { startDate, endDate };
   },
 
-  updateReport() {
+  /**
+   * Menggabungkan & menghitung selisih bersih antara
+   * "Pemberian Piutang / Pinjaman" dan "Pelunasan Piutang Pelanggan"
+   * pada laporan & analitik:
+   * - Jika Pemberian > Pelunasan: hanya tampil Pemberian Piutang / Pinjaman = (Pemberian - Pelunasan)
+   * - Jika Pemberian === Pelunasan: keduanya tidak ditampilkan
+   * - Jika Pelunasan > Pemberian: hanya tampil Pelunasan Piutang Pelanggan = (Pelunasan - Pemberian)
+   */
+  deductSequentially(items, offsetToDeduct) {
+    let remaining = offsetToDeduct;
+    const result = [];
+    const sorted = [...items].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    for (const t of sorted) {
+      const amt = Number(t.amount || 0);
+      if (remaining <= 0) {
+        result.push({ ...t, amount: amt });
+      } else if (amt <= remaining) {
+        remaining -= amt;
+      } else {
+        result.push({ ...t, amount: amt - remaining });
+        remaining = 0;
+      }
+    }
+    return result;
+  },
+
+  applyReceivableNetting(rawTransactions) {
+    const outCatLower = this.RECEIVABLE_OUT_CATEGORY.toLowerCase();
+    const inCatLower = this.RECEIVABLE_IN_CATEGORY.toLowerCase();
+
+    const pemberianTrx = [];
+    const pelunasanTrx = [];
+    const otherTrx = [];
+
+    rawTransactions.forEach(t => {
+      const catLower = String(t.category || '').trim().toLowerCase();
+      if (t.type === 'out' && catLower === outCatLower) {
+        pemberianTrx.push(t);
+      } else if (t.type === 'in' && catLower === inCatLower) {
+        pelunasanTrx.push(t);
+      } else {
+        otherTrx.push(t);
+      }
+    });
+
+    const totalPemberian = pemberianTrx.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totalPelunasan = pelunasanTrx.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const netDiff = totalPemberian - totalPelunasan;
+
+    let adjustedReceivables = [];
+    if (netDiff > 0) {
+      adjustedReceivables = this.deductSequentially(pemberianTrx, totalPelunasan);
+    } else if (netDiff < 0) {
+      adjustedReceivables = this.deductSequentially(pelunasanTrx, totalPemberian);
+    }
+
+    const meta = {
+      totalPemberian,
+      totalPelunasan,
+      netDiff,
+      pemberianTrx,
+      pelunasanTrx
+    };
+
+    return {
+      transactions: [...otherTrx, ...adjustedReceivables],
+      meta
+    };
+  },
+
+  getFilteredReportData() {
     const { startDate, endDate } = this.getDateRange();
-    const allTrx = Storage.getTransactions();
-    
-    // Filter transactions by period
-    const filteredTrx = allTrx.filter(t => t.date >= startDate && t.date <= endDate);
+    const rawTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
+    const netted = this.applyReceivableNetting(rawTrx);
+    this.lastReceivableMeta = netted.meta;
+    return {
+      startDate,
+      endDate,
+      transactions: netted.transactions,
+      meta: netted.meta
+    };
+  },
+
+  updateReport() {
+    const { startDate, endDate, transactions: filteredTrx } = this.getFilteredReportData();
 
     const totalIncome = filteredTrx.filter(t => t.type === 'in').reduce((s, t) => s + Number(t.amount || 0), 0);
     const totalExpense = filteredTrx.filter(t => t.type === 'out').reduce((s, t) => s + Number(t.amount || 0), 0);
@@ -339,8 +422,7 @@ const Reports = {
       if (title) title.textContent = 'Komposisi Pengeluaran Terbesar';
     }
 
-    const { startDate, endDate } = this.getDateRange();
-    const filteredTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
+    const { transactions: filteredTrx } = this.getFilteredReportData();
     this.renderCharts(filteredTrx);
     this.renderTopCategories(filteredTrx);
   },
@@ -420,8 +502,11 @@ const Reports = {
 
     // Populate Category Dropdown Filter options
     if (selectEl) {
-      const currentVal = this.selectedCategory || 'all';
       const uniqueNames = Array.from(new Set(catList.map(c => c.name))).sort();
+      if (this.selectedCategory && this.selectedCategory !== 'all' && !uniqueNames.includes(this.selectedCategory)) {
+        this.selectedCategory = 'all';
+      }
+      const currentVal = this.selectedCategory || 'all';
       let optHtml = '<option value="all">Semua Kategori</option>';
       uniqueNames.forEach(n => {
         optHtml += `<option value="${n}" ${currentVal === n ? 'selected' : ''}>${n}</option>`;
@@ -492,6 +577,14 @@ const Reports = {
       const barColor = isIn ? 'bg-emerald-500' : 'bg-rose-500';
       const numColor = isIn ? 'text-emerald-700' : 'text-rose-700';
 
+      let netNoteHtml = '';
+      const meta = this.lastReceivableMeta;
+      if (meta && item.type === 'out' && item.name.trim().toLowerCase() === this.RECEIVABLE_OUT_CATEGORY.toLowerCase() && meta.totalPelunasan > 0) {
+        netNoteHtml = `<div class="text-[10px] font-medium text-slate-400 mt-0.5">Selisih bersih (${App.formatCurrency(meta.totalPemberian)} - Pelunasan ${App.formatCurrency(meta.totalPelunasan)})</div>`;
+      } else if (meta && item.type === 'in' && item.name.trim().toLowerCase() === this.RECEIVABLE_IN_CATEGORY.toLowerCase() && meta.totalPemberian > 0) {
+        netNoteHtml = `<div class="text-[10px] font-medium text-slate-400 mt-0.5">Selisih bersih (${App.formatCurrency(meta.totalPelunasan)} - Pemberian ${App.formatCurrency(meta.totalPemberian)})</div>`;
+      }
+
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-slate-50/80 transition text-slate-700 border-b border-slate-100 cursor-pointer';
       tr.onclick = (e) => {
@@ -504,8 +597,11 @@ const Reports = {
         <td class="py-3 px-4 text-center font-bold text-slate-400">${idx + 1}</td>
         <td class="py-3 px-4 font-bold text-slate-800">
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full ${barColor}"></span>
-            <span>${item.name}</span>
+            <span class="w-2 h-2 rounded-full ${barColor} shrink-0"></span>
+            <div>
+              <span>${item.name}</span>
+              ${netNoteHtml}
+            </div>
           </div>
         </td>
         <td class="py-3 px-4 whitespace-nowrap">${badgeType}</td>
@@ -546,9 +642,13 @@ const Reports = {
       `;
     }
 
-    // Refresh drilldown if previously open
+    // Refresh drilldown if previously open, or close if category disappeared
     if (this.activeDrilldownKey) {
-      this.toggleCategoryDrilldown(this.activeDrilldownKey, true);
+      if (catMap[this.activeDrilldownKey]) {
+        this.toggleCategoryDrilldown(this.activeDrilldownKey, true);
+      } else {
+        this.closeDrilldown();
+      }
     }
   },
 
@@ -564,22 +664,19 @@ const Reports = {
         }
       }
     });
-    const { startDate, endDate } = this.getDateRange();
-    const filteredTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
+    const { transactions: filteredTrx } = this.getFilteredReportData();
     this.renderCategoryReport(filteredTrx);
   },
 
   setSelectedCategory(cat) {
     this.selectedCategory = cat;
-    const { startDate, endDate } = this.getDateRange();
-    const filteredTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
+    const { transactions: filteredTrx } = this.getFilteredReportData();
     this.renderCategoryReport(filteredTrx);
   },
 
   setCategorySearch(query) {
     this.categorySearchQuery = query.trim();
-    const { startDate, endDate } = this.getDateRange();
-    const filteredTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
+    const { transactions: filteredTrx } = this.getFilteredReportData();
     this.renderCategoryReport(filteredTrx);
   },
 
@@ -589,11 +686,10 @@ const Reports = {
 
     let item = typeof keyOrItem === 'object' ? keyOrItem : null;
     const key = typeof keyOrItem === 'string' ? keyOrItem : (item ? item.key : null);
+    const { transactions: allTrx, meta } = this.getFilteredReportData();
 
     if (!item && key) {
       const [type, name] = key.split(':::');
-      const { startDate, endDate } = this.getDateRange();
-      const allTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
       const matches = allTrx.filter(t => t.type === type && t.category === name);
       item = {
         key,
@@ -620,27 +716,62 @@ const Reports = {
     const totalEl = document.getElementById('drilldown-total');
     const tbody = document.getElementById('tbody-category-drilldown');
 
-    if (titleEl) titleEl.textContent = `Rincian Transaksi: ${item.name} (${item.type === 'in' ? 'Pemasukan' : 'Pengeluaran'})`;
-    if (badgeEl) badgeEl.textContent = `${item.count} Transaksi`;
-    if (totalEl) totalEl.textContent = `Total: ${App.formatCurrency(item.total)}`;
+    const isNettedRecOut = meta && item.type === 'out' && item.name.trim().toLowerCase() === this.RECEIVABLE_OUT_CATEGORY.toLowerCase() && meta.totalPelunasan > 0;
+    const isNettedRecIn = meta && item.type === 'in' && item.name.trim().toLowerCase() === this.RECEIVABLE_IN_CATEGORY.toLowerCase() && meta.totalPemberian > 0;
 
-    if (tbody) {
-      tbody.innerHTML = '';
-      const sortedTrx = [...item.transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
-      if (sortedTrx.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-slate-400 italic">Tidak ada transaksi.</td></tr>';
-      } else {
-        sortedTrx.forEach(trx => {
+    if (titleEl) titleEl.textContent = `Rincian Transaksi: ${item.name} (${item.type === 'in' ? 'Pemasukan' : 'Pengeluaran'})`;
+
+    if (isNettedRecOut || isNettedRecIn) {
+      const combined = [
+        ...meta.pemberianTrx.map(t => ({ ...t, _role: 'out' })),
+        ...meta.pelunasanTrx.map(t => ({ ...t, _role: 'in' }))
+      ].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+      if (badgeEl) badgeEl.textContent = `${meta.pemberianTrx.length} Pemberian, ${meta.pelunasanTrx.length} Pelunasan`;
+      if (totalEl) totalEl.textContent = `Total Bersih: ${App.formatCurrency(Math.abs(meta.netDiff))}`;
+
+      if (tbody) {
+        tbody.innerHTML = '';
+        combined.forEach(trx => {
+          const isOffset = (isNettedRecOut && trx._role === 'in') || (isNettedRecIn && trx._role === 'out');
+          const prefix = isOffset ? '- ' : '';
+          const amtColor = isOffset ? 'text-emerald-600' : 'text-rose-600';
+          const roleBadge = isOffset
+            ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">Pengurang (Pelunasan)</span>'
+            : '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-bold">Pemberian</span>';
           const tr = document.createElement('tr');
           tr.className = 'hover:bg-slate-50/80 text-slate-700';
           tr.innerHTML = `
             <td class="py-2.5 px-3 whitespace-nowrap font-medium text-slate-800">${trx.date}</td>
-            <td class="py-2.5 px-3 text-slate-600">${trx.notes || '-'}</td>
+            <td class="py-2.5 px-3 text-slate-600">${trx.notes || '-'}${roleBadge}</td>
             <td class="py-2.5 px-3 text-center whitespace-nowrap font-semibold text-slate-500">${trx.paymentMethod || 'Tunai'}</td>
-            <td class="py-2.5 px-3 text-right font-bold ${item.type === 'in' ? 'text-emerald-600' : 'text-rose-600'} whitespace-nowrap">${App.formatCurrency(trx.amount)}</td>
+            <td class="py-2.5 px-3 text-right font-bold ${amtColor} whitespace-nowrap">${prefix}${App.formatCurrency(trx.amount)}</td>
           `;
           tbody.appendChild(tr);
         });
+      }
+    } else {
+      if (badgeEl) badgeEl.textContent = `${item.count} Transaksi`;
+      if (totalEl) totalEl.textContent = `Total: ${App.formatCurrency(item.total)}`;
+
+      if (tbody) {
+        tbody.innerHTML = '';
+        const sortedTrx = [...item.transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
+        if (sortedTrx.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-slate-400 italic">Tidak ada transaksi.</td></tr>';
+        } else {
+          sortedTrx.forEach(trx => {
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-slate-50/80 text-slate-700';
+            tr.innerHTML = `
+              <td class="py-2.5 px-3 whitespace-nowrap font-medium text-slate-800">${trx.date}</td>
+              <td class="py-2.5 px-3 text-slate-600">${trx.notes || '-'}</td>
+              <td class="py-2.5 px-3 text-center whitespace-nowrap font-semibold text-slate-500">${trx.paymentMethod || 'Tunai'}</td>
+              <td class="py-2.5 px-3 text-right font-bold ${item.type === 'in' ? 'text-emerald-600' : 'text-rose-600'} whitespace-nowrap">${App.formatCurrency(trx.amount)}</td>
+            `;
+            tbody.appendChild(tr);
+          });
+        }
       }
     }
 
@@ -681,8 +812,7 @@ const Reports = {
     XLSX.utils.book_append_sheet(wb, wsTrx, 'Kas Masuk-Keluar');
 
     // 2. Category Summary Sheet (Rekap Kategori Periode Ini)
-    const { startDate, endDate } = this.getDateRange();
-    const filteredTrx = Storage.getTransactions().filter(t => t.date >= startDate && t.date <= endDate);
+    const { transactions: filteredTrx } = this.getFilteredReportData();
     const catMap = {};
     const totalIn = filteredTrx.filter(t => t.type === 'in').reduce((s, t) => s + Number(t.amount || 0), 0);
     const totalOut = filteredTrx.filter(t => t.type === 'out').reduce((s, t) => s + Number(t.amount || 0), 0);
